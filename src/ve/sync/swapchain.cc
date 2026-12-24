@@ -1,27 +1,27 @@
+#include "syntax/except.hh"
+#include "syntax/types.hh"
 #include "ve/renderer.hh"
 #include "vulkan/vulkan.hpp"
 
 #include <SDL_vulkan.h>
-#include <stdexcept>
 
 namespace {
 
-[[nodiscard]] auto chooseSurfaceFormat(const std::vector<vk::SurfaceFormatKHR>& formats)
+must_use auto chooseSurfaceFormat(const qsr::Vec<vk::SurfaceFormatKHR>& formats)
     -> vk::SurfaceFormatKHR {
-    constexpr vk::SurfaceFormatKHR preferred{vk::Format::eB8G8R8A8Srgb,
-                                             vk::ColorSpaceKHR::eSrgbNonlinear};
+    constexpr vk::SurfaceFormatKHR preferred{
+        vk::Format::eB8G8R8A8Srgb, vk::ColorSpaceKHR::eSrgbNonlinear};
 
-    // If the vector is invalid return the preferred and pray it works
-    if (formats.size() == 1 && formats.front().format == vk::Format::eUndefined)
-        return preferred;
+    // At least one format is guaranteed to work so dw about anything being invalid
+    for (const auto& format : formats) {
+        if (format == preferred)
+            return format;
+    }
 
-    const auto best = std::ranges::find(formats, preferred);
-
-    return best != formats.end() ? *best : formats.front();
+    return formats.front();
 }
 
-[[nodiscard]] auto choosePresentMode(const std::vector<vk::PresentModeKHR>& modes)
-    -> vk::PresentModeKHR {
+must_use auto choosePresentMode(const qsr::Vec<vk::PresentModeKHR>& modes) -> vk::PresentModeKHR {
     constexpr auto preferred = vk::PresentModeKHR::eMailbox;
 
     // FIFO is guaranteed so if we can't find mailbox we fall back to it
@@ -29,41 +29,38 @@ namespace {
                                                               : vk::PresentModeKHR::eFifo;
 }
 
-[[nodiscard]] auto chooseExtent(const vk::SurfaceCapabilitiesKHR& capabilities,
-                                const qsr::sdl::Window& window) -> vk::Extent2D {
-    if (capabilities.currentExtent.width != std::numeric_limits<qsr::u32>::max())
-        return capabilities.currentExtent;
+must_use auto chooseExtent(const vk::SurfaceCapabilitiesKHR& capabilities,
+                           const qsr::sdl::Window& window) -> qsr::Option<vk::Extent2D> {
+    using namespace qsr;
 
-    int width, height = 0;
+    if (capabilities.currentExtent.width != std::numeric_limits<u32>::max()) {
+        if (capabilities.currentExtent.width == 0 || capabilities.currentExtent.height == 0)
+            return std::nullopt;
+
+        return capabilities.currentExtent;
+    }
+
+    int width = 0, height = 0;
 
     SDL_Vulkan_GetDrawableSize(window.nativeHandle(), &width, &height);
 
     if (width <= 0 || height <= 0)
-        throw std::runtime_error{"Quasar: Invalid Vulkan drawable size"};
+        return std::nullopt;
 
-    return {std::clamp(static_cast<qsr::u32>(width),
-                       capabilities.minImageExtent.width,
-                       capabilities.maxImageExtent.width),
-            std::clamp(static_cast<qsr::u32>(height),
-                       capabilities.minImageExtent.height,
-                       capabilities.maxImageExtent.height)};
+    return vk::Extent2D{
+        std::clamp(static_cast<u32>(width), capabilities.minImageExtent.width,
+                   capabilities.maxImageExtent.width),
+        std::clamp(static_cast<u32>(height), capabilities.minImageExtent.height,
+                   capabilities.maxImageExtent.height)};
 }
 
-[[nodiscard]] auto chooseImageCount(const vk::SurfaceCapabilitiesKHR& capabilities) -> qsr::u32 {
-    auto count = capabilities.minImageCount + 1;
-
-    if (capabilities.maxImageCount != 0)
-        count = std::min(count, capabilities.maxImageCount);
-
-    return count;
-}
-
-[[nodiscard]] auto chooseCompositeAlpha(const vk::SurfaceCapabilitiesKHR& capabilities)
+must_use auto chooseCompositeAlpha(const vk::SurfaceCapabilitiesKHR& capabilities)
     -> vk::CompositeAlphaFlagBitsKHR {
     constexpr std::array candidates{
         vk::CompositeAlphaFlagBitsKHR::eOpaque,
         vk::CompositeAlphaFlagBitsKHR::ePreMultiplied,
         vk::CompositeAlphaFlagBitsKHR::ePostMultiplied,
+        vk::CompositeAlphaFlagBitsKHR::eInherit,
     };
 
     for (const auto candidate : candidates) {
@@ -71,70 +68,79 @@ namespace {
             return candidate;
     }
 
-    throw std::runtime_error{"Quasar: No supported composite alpha mode"};
+    throw qsr::RuntimeError("No supported composite alpha mode");
 }
 
 }; // namespace
 
 namespace qsr::ve {
 
-auto Renderer::createSwapchain() -> void {
-    // Queue families have already been checked at this point,
-    // no further validation is necessary.
-    const auto capabilities = this->physicalDevice_.getSurfaceCapabilitiesKHR(this->surface_);
-    const auto formats = this->physicalDevice_.getSurfaceFormatsKHR(this->surface_);
-    const auto presentModes = this->physicalDevice_.getSurfacePresentModesKHR(this->surface_);
+auto QSwapchain::create(const vk::raii::Device& device,
+                        const ::vk::raii::PhysicalDevice physical_device,
+                        const vk::raii::SurfaceKHR& surface, const sdl::Window& window) -> void {
+    const auto capabilities = physical_device.getSurfaceCapabilitiesKHR(*surface);
 
-    if (formats.empty())
-        throw std::runtime_error{"Quasar: No surface formats available"};
+    surfaceFormat_ = ::chooseSurfaceFormat(physical_device.getSurfaceFormatsKHR(*surface));
 
-    if (presentModes.empty())
-        throw std::runtime_error{"Quasar: No presentation modes available"};
+    presentMode_ = ::choosePresentMode(physical_device.getSurfacePresentModesKHR(*surface));
 
-    const auto surfaceFormat = ::chooseSurfaceFormat(formats);
-    const auto imageCount = ::chooseImageCount(capabilities);
-    const auto extent = ::chooseExtent(capabilities, this->window_);
+    extent_ = ::chooseExtent(capabilities, window).value();
 
-    const auto graphicsFamily = this->queueFamilyIndices_.graphics.value();
-    const auto presentFamily = this->queueFamilyIndices_.compute.value();
+    u32 image_count = capabilities.minImageCount + 1;
 
-    const std::array queueFamilies{graphicsFamily, presentFamily};
+    if (capabilities.maxImageCount > 0)
+        image_count = std::min(image_count, capabilities.maxImageCount);
 
-    // Initial swapchain create info
-    vk::SwapchainCreateInfoKHR swapchainCI{{},
-                                           this->surface_,
-                                           imageCount,
-                                           surfaceFormat.format,
-                                           surfaceFormat.colorSpace,
-                                           extent,
-                                           1,
-                                           vk::ImageUsageFlagBits::eColorAttachment};
-
-    if (graphicsFamily != presentFamily) {
-        swapchainCI.imageSharingMode = vk::SharingMode::eConcurrent;
-        swapchainCI.queueFamilyIndexCount = static_cast<qsr::u32>(queueFamilies.size());
-        swapchainCI.pQueueFamilyIndices = queueFamilies.data();
-    } else {
-        swapchainCI.imageSharingMode = vk::SharingMode::eExclusive;
+    if (!(capabilities.supportedUsageFlags & vk::ImageUsageFlagBits::eColorAttachment)) {
+        throw RuntimeError("Surface does not support color attachments");
     }
 
-    swapchainCI.preTransform = capabilities.currentTransform;
-    swapchainCI.compositeAlpha = ::chooseCompositeAlpha(capabilities);
-    swapchainCI.presentMode = ::choosePresentMode(presentModes);
-    swapchainCI.clipped = vk::True;
+    vk::SwapchainCreateInfoKHR swapchain_ci{
+        {},
+        *surface,
+        image_count,
+        surfaceFormat_.format,
+        surfaceFormat_.colorSpace,
+        extent_,
+        1,
+        vk::ImageUsageFlagBits::eColorAttachment,
+        vk::SharingMode::eExclusive,
+        {},
+        capabilities.currentTransform,
+        ::chooseCompositeAlpha(capabilities),
+        presentMode_,
+        vk::True,
+        *swapchain_};
 
-    // Upon initialization, the original swapchain is constructed as a {nullptr} so this should
-    // always work.
-    swapchainCI.oldSwapchain = this->swapchain_.swapchain_;
+    vk::raii::SwapchainKHR next{device, swapchain_ci};
 
-    vk::raii::SwapchainKHR newSwapchain{this->device_, swapchainCI};
+    views_.clear();
+    swapchain_ = std::move(next);
+    images_ = swapchain_.getImages();
+    views_.reserve(images_.size());
 
-    auto newImages = newSwapchain.getImages();
-    swapchain_.swapchain_ = std::move(newSwapchain);
-    swapchain_.swapchainImages_ = std::move(newImages);
-    swapchain_.swapchainSurfaceFormat_ = ::chooseSurfaceFormat(formats);
-    swapchain_.swapchainExtent_ = extent;
-    swapchain_.swapchainPresentMode_ = ::choosePresentMode(presentModes);
+    for (const vk::Image img : images_) {
+        views_.emplace_back(device, vk::ImageViewCreateInfo{
+                                        {},
+                                        img,
+                                        vk::ImageViewType::e2D,
+                                        surfaceFormat_.format,
+                                        {},
+                                        {vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1}});
+    }
 }
 
-}; // namespace qsr::ve
+auto Renderer::createSwapchain() -> void {
+    swapchain_.create(device_, physicalDevice_, surface_, window_);
+}
+
+auto Renderer::recreateSwapchain() -> void {
+    // Make sure the current swapchain isn't in use.
+    device_.waitIdle();
+
+    swapchain_.clearViews();
+
+    createSwapchain();
+}
+
+} // namespace qsr::ve

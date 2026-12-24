@@ -1,41 +1,36 @@
-#include "helper.hh"
+#include "syntax/except.hh"
 #include "ve/renderer.hh"
 #include "ve/vma.hh"
 #include "vulkan/vulkan.hpp"
 
-#include <array>
-#include <stdexcept>
+#include <syntax/syntax.hh>
 #include <vulkan/vulkan_core.h>
 
 namespace qsr::ve {
 
 auto Renderer::createDepthAttachment() -> void {
-    if (this->swapchain_.swapchainExtent_.width == 0 ||
-        this->swapchain_.swapchainExtent_.height == 0)
-        throw std::invalid_argument{"Depth attachment extent cannot be zero"};
+    const auto extent = swapchain_.extent();
 
-    constexpr std::array depthFormats{
+    constexpr Arr depth_formats{
         vk::Format::eD32Sfloat, vk::Format::eD32SfloatS8Uint, vk::Format::eD24UnormS8Uint};
 
-    auto depthFormat = vk::Format::eUndefined;
+    auto depth_format = vk::Format::eUndefined;
 
-    for (const auto format : depthFormats) {
-        const auto properties = this->physicalDevice_.getFormatProperties(format);
-
+    for (const auto format : depth_formats) {
+        const auto properties = physicalDevice_.getFormatProperties(format);
         if (properties.optimalTilingFeatures & vk::FormatFeatureFlagBits::eDepthStencilAttachment) {
-            depthFormat = format;
+            depth_format = format;
             break;
         }
     }
 
-    if (depthFormat == vk::Format::eUndefined)
+    if (depth_format == vk::Format::eUndefined)
         throw std::runtime_error{"No supported depth attachment format found"};
 
     vk::ImageCreateInfo imageCI{};
     imageCI.setImageType(vk::ImageType::e2D)
-        .setFormat(depthFormat)
-        .setExtent(
-            {this->swapchain_.swapchainExtent_.width, this->swapchain_.swapchainExtent_.height, 1})
+        .setFormat(depth_format)
+        .setExtent({extent.width, extent.height, 1})
         .setMipLevels(1)
         .setArrayLayers(1)
         .setSamples(vk::SampleCountFlagBits::e1)
@@ -45,8 +40,8 @@ auto Renderer::createDepthAttachment() -> void {
         .setInitialLayout(vk::ImageLayout::eUndefined);
 
     const auto& nativeImageCI = static_cast<const VkImageCreateInfo&>(imageCI);
-
     // Ugly but required syntax
+
     const VmaAllocationCreateInfo allocationCI = [] {
         VmaAllocationCreateInfo info{};
         info.usage = VMA_MEMORY_USAGE_AUTO;
@@ -58,23 +53,32 @@ auto Renderer::createDepthAttachment() -> void {
     VmaAllocation allocation = VK_NULL_HANDLE;
 
     // Fuck this function call
-    const auto result = vmaCreateImage(
-        this->allocator_.get(), &nativeImageCI, &allocationCI, &rawImage, &allocation, nullptr);
-
+    const auto result = vmaCreateImage(allocator_.get(), &nativeImageCI, &allocationCI, &rawImage,
+                                       &allocation, nullptr);
     if (result != VK_SUCCESS)
-        throw std::runtime_error{std::format("Quasar: vmaCreateImage failed with VkResult {}",
-                                             static_cast<qsr::i32>(result))};
-
-    auto attachment = QDepthAttachment{};
-    attachment.format = depthFormat;
-    attachment.image = VmaImageOwner{rawImage, VmaImageDeleter{this->allocator_.get(), allocation}};
+        throw RuntimeError("Quasar: vmaCreateImage failed with VkResult {}",
+                           static_cast<i32>(result));
 
     auto aspectMask = vk::ImageAspectFlags{vk::ImageAspectFlagBits::eDepth};
-    if (depthFormat == vk::Format::eD32SfloatS8Uint || depthFormat == vk::Format::eD24UnormS8Uint) {
+    if (depth_format == vk::Format::eD32SfloatS8Uint ||
+        depth_format == vk::Format::eD24UnormS8Uint) {
         aspectMask |= vk::ImageAspectFlagBits::eStencil;
     }
 
-    ::output("Depth attachment created", ::LogLevel::Info);
+    auto attachment = QDepthAttachment{};
+    attachment.format = depth_format;
+    attachment.extent = extent;
+    attachment.image = VmaImageOwner{rawImage, VmaImageDeleter{allocator_.get(), allocation}};
+
+    vk::ImageViewCreateInfo view_ci{};
+    view_ci.setImage(vk::Image{rawImage})
+        .setViewType(vk::ImageViewType::e2D)
+        .setFormat(depth_format)
+        .setSubresourceRange({aspectMask, 0, 1, 0, 1});
+    attachment.view = vk::raii::ImageView{device_, view_ci};
+    depthAttachment_ = std::move(attachment);
+
+    ::qlog("Depth attachment created", ::LogLevel::Info);
 }
 
 }; // namespace qsr::ve

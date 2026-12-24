@@ -1,5 +1,6 @@
 #pragma once
 
+#include "attributes.hh"
 #include "types.hh"
 
 #include <chrono>
@@ -15,19 +16,19 @@ enum class Time {
 };
 
 template <typename Clock, typename StartDuration, typename EndDuration>
-[[nodiscard]] auto inline elapsed(const std::chrono::time_point<Clock, StartDuration>& start,
-                                  const std::chrono::time_point<Clock, EndDuration>& end,
-                                  ::Time unit) -> qsr::f32 {
+must_use auto inline elapsed(const std::chrono::time_point<Clock, StartDuration>& start,
+                             const std::chrono::time_point<Clock, EndDuration>& end, ::Time unit)
+    -> qsr::f32 {
     const auto duration = end - start;
 
     switch (unit) {
-        case ::Time::Secs:
+        case Time::Secs:
             return std::chrono::duration<qsr::f32>(duration).count();
-        case ::Time::Millis:
+        case Time::Millis:
             return std::chrono::duration<qsr::f32, std::milli>(duration).count();
-        case ::Time::Micros:
+        case Time::Micros:
             return std::chrono::duration<qsr::f32, std::micro>(duration).count();
-        case ::Time::Nanos:
+        case Time::Nanos:
             return std::chrono::duration<qsr::f32, std::nano>(duration).count();
     }
 
@@ -48,26 +49,29 @@ enum class LogLevel {
     Debug,
     Error,
     Success,
+    Fatal,
 };
 
-inline auto output(std::string_view message, ::LogLevel level) -> void {
-    // The super ugly \x1b stuff colors the text in the terminal output
+inline auto qlog(std::string_view message, LogLevel level) -> void {
     switch (level) {
-        case ::LogLevel::Info:
+        case LogLevel::Info:
             std::println("{}[INFO]{} {}", gray, reset, message);
             break;
-        case ::LogLevel::Warn:
+        case LogLevel::Warn:
             std::println("{}[WARN]{} {}", yellow, reset, message);
             break;
-        case ::LogLevel::Debug:
-            std::println("{}[DEBG]{} {}", cyan, reset, message);
+        case LogLevel::Debug:
+            // std::println("{}[DEBG]{} {}", cyan, reset, message);
             break;
-        case ::LogLevel::Error:
+        case LogLevel::Error:
             std::println("{}[FAIL]{} {}", red, reset, message);
             break;
-        case ::LogLevel::Success:
+        case LogLevel::Fatal:
+            std::println("{}[FATL]{} {}", red, reset, message);
+            break;
+        case LogLevel::Success:
             std::println("{}[ OK ]{} {}", green, reset, message);
     }
 }
 
-}; // namespace
+} // namespace

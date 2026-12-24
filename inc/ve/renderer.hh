@@ -10,16 +10,23 @@
 
 #include <vulkan/vulkan_raii.hpp>
 
+using namespace vk::raii;
+
 namespace qsr::ve {
 class Renderer final {
 public:
+    auto init() -> void;
+
     explicit Renderer(sdl::Window& window) : window_{window} {
         init();
     };
     ~Renderer() = default;
 
+    auto drawFrame() -> void;
+    auto waitIdle() const -> void;
+    auto resizeWindow() -> void;
+
 private:
-    auto init() -> void;
     auto createInstance() -> void;
     auto createPhysicalDevice() -> void;
     auto createSurface() -> void;
@@ -31,24 +38,33 @@ private:
     auto createDepthAttachment() -> void;
     auto createSemaphoreContext() -> void;
     auto createCommandObjects() -> void;
+    auto createGraphicsPipeline() -> void;
 
-    qsr::u32 apiVersion_;
+    auto recreateSwapchain() -> void;
+    inline auto recordCommandBuffer(u32 image_index) -> vk::CommandBuffer;
+
+    u32 apiVersion_;
+
     const sdl::Window& window_;
-    vk::raii::Context context_;
-    vk::raii::Instance instance_{nullptr};
-    vk::raii::DebugUtilsMessengerEXT debugMessenger_{nullptr};
-    vk::raii::SurfaceKHR surface_{nullptr};
-    vk::raii::PhysicalDevice physicalDevice_{nullptr};
-    vk::raii::Device device_{nullptr};
+    Context context_;
+    Instance instance_{nullptr};
+    DebugUtilsMessengerEXT debugMessenger_{nullptr};
+    SurfaceKHR surface_{nullptr};
+    PhysicalDevice physicalDevice_{nullptr};
+    Device device_{nullptr};
+    DescriptorSetLayout cameraSetLayout_{nullptr};
+    PipelineLayout pipelineLayout_{nullptr};
+    Pipeline pipeline_{nullptr};
     QSwapchain swapchain_{};
     VmaAllocatorOwner allocator_{};
-    vk::raii::Queue graphicsQueue_{nullptr};
-    vk::raii::Queue computeQueue_{nullptr};
+    Queue graphicsQueue_{nullptr};
+    Queue computeQueue_{nullptr};
     QDepthAttachment depthAttachment_{};
     QSemaphoreContext semaphoreContext_{};
     QCommandContext commandContext_{};
     QueueFamilyIndices queueFamilyIndices_{};
-    qsr::u32 currentFrame_{0};
+
+    u32 currentFrame_{0};
 };
 
 }; // namespace qsr::ve

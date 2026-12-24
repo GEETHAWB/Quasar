@@ -1,12 +1,12 @@
-#include "helper.hh"
 #include "ve/renderer.hh"
+
+#include <syntax/syntax.hh>
 
 #ifdef DEBUG_MODE
 static VKAPI_ATTR VKAPI_CALL auto debugCallback(vk::DebugUtilsMessageSeverityFlagBitsEXT severity,
                                                 vk::DebugUtilsMessageTypeFlagsEXT,
                                                 vk::DebugUtilsMessengerCallbackDataEXT const* data,
-                                                [[maybe_unused]] void* userData) noexcept
-    -> vk::Bool32 {
+                                                m_unused void* userData) noexcept -> vk::Bool32 {
     if (data == nullptr || data->pMessage == nullptr)
         return vk::False;
 
@@ -23,7 +23,7 @@ static VKAPI_ATTR VKAPI_CALL auto debugCallback(vk::DebugUtilsMessageSeverityFla
     }
 
     try {
-        ::output(std::string_view{data->pMessage}, level);
+        ::qlog(std::string_view{data->pMessage}, level);
     } catch (...) {
         // Exceptions must not escape through the Vulkan callback
     }
@@ -47,8 +47,8 @@ auto Renderer::createDebugMessenger() -> void {
 
     debugCI.pfnUserCallback = &debugCallback;
 
-    this->debugMessenger_ = vk::raii::DebugUtilsMessengerEXT{this->instance_, debugCI};
-    ::output("Created debug messenger", ::LogLevel::Info);
+    debugMessenger_ = vk::raii::DebugUtilsMessengerEXT{instance_, debugCI};
+    ::qlog("Created debug messenger", ::LogLevel::Info);
 }
 #else
 auto Renderer::createDebugMessenger() -> void {

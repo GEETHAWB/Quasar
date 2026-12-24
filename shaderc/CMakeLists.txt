@@ -17,6 +17,10 @@ set_target_properties(qsr-shaderc PROPERTIES
   CXX_EXTENSIONS OFF
 )
 
+if(POLICY CMP0144)
+  cmake_policy(SET CMP0144 NEW)
+endif()
+
 # Find slang SDK
 find_package(slang CONFIG QUIET)
 

@@ -11,3 +11,6 @@ AI has been used for research but the code and logic was handcrafted by me
 
 ## Libraries
 This project (unlike previous attempts) will actually use libraries to make the Vulkan loading and allocation processes easier.
+
+## GLTF
+GLTF file loading is extemely rudimentary at the moment. I haven't implemented materials and textures yet but that's because it's too much for me right now.

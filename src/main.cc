@@ -1,13 +1,13 @@
 #include "engine.hh"
-#include "helper.hh"
 
-#include <exception>
+#include <syntax/syntax.hh>
 
 auto main() -> int {
     try {
         qsr::Engine engine;
+        engine.run();
     } catch (const std::exception& e) {
-        ::output(std::format("Initialization Failed: {}", e.what()), ::LogLevel::Error);
+        ::qlog(std::format("Quasar: {}", e.what()), LogLevel::Error);
         return EXIT_FAILURE;
     }
     return EXIT_SUCCESS;

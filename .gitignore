@@ -1,4 +1,5 @@
-build/
+/build
+/.git
 .clang-format
 .vscode
 .clangd

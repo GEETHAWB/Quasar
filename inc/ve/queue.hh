@@ -1,18 +1,16 @@
 #pragma once
 
-#include "types.hh"
-
-#include <optional>
+#include <syntax/syntax.hh>
 
 namespace qsr::ve {
 
 struct QueueFamilyIndices final {
-    std::optional<qsr::u32> graphics{};
-    std::optional<qsr::u32> present{};
-    std::optional<qsr::u32> compute{};
-    std::optional<qsr::u32> transfer{};
+    Option<u32> graphics{};
+    Option<u32> present{};
+    Option<u32> compute{};
+    Option<u32> transfer{};
 
-    [[nodiscard]] inline constexpr auto isComplete() const noexcept -> bool {
+    must_use a_inline constexpr auto isComplete() const noexcept -> bool {
         return graphics.has_value() && compute.has_value() && graphics.has_value();
     }
 };

@@ -53,7 +53,7 @@ shaderc:
 
 # Internal targets
 
-_configure:
+_configure: _run-shaderc
 	$(CMAKE) -S "$(PROJECT_DIR)" -B "$(BUILD_DIR)" \
 		-G Ninja \
 		-DCMAKE_CXX_COMPILER=$(CXX) \

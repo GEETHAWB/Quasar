@@ -1,49 +1,62 @@
 #include "ve/sync/semaphore.hh"
 
-#include "helper.hh"
+#include "syntax/except.hh"
 #include "ve/renderer.hh"
 
-#include <stdexcept>
+#include <limits>
+#include <syntax/syntax.hh>
 
 namespace qsr::ve {
 
-auto QSemaphoreContext::create(const vk::raii::Device& device, qsr::u32 imageCount) -> void {
-    if (this->initialized_)
-        throw std::logic_error{"Quasar: Semaphore context has already been initialized"};
-    if (imageCount == 0)
-        throw std::invalid_argument{"Quasar: Cannot create semaphores without swapchain images"};
+auto QQueueTimeline::create(const vk::raii::Device& device) -> void {
+    vk::StructureChain<vk::SemaphoreCreateInfo, vk::SemaphoreTypeCreateInfo> chain{
+        {}, {vk::SemaphoreType::eTimeline, 0}};
 
-    // Timeline semaphore
-    vk::SemaphoreTypeCreateInfo timelineInfo{};
-    timelineInfo.semaphoreType = vk::SemaphoreType::eTimeline;
-    timelineInfo.initialValue = 0;
+    semaphore = vk::raii::Semaphore{device, chain.get<vk::SemaphoreCreateInfo>()};
 
-    vk::SemaphoreCreateInfo timelineCI{};
-    timelineCI.pNext = &timelineInfo;
-    this->graphics.semaphore = vk::raii::Semaphore{device, timelineCI};
+    value = 0;
+}
 
-    // Frame acquisition semaphores
-    const vk::SemaphoreCreateInfo binaryCI{};
-    for (auto& frame : this->frames) {
-        frame.imageAvailable = vk::raii::Semaphore{device, binaryCI};
+auto QQueueTimeline::wait(const vk::raii::Device& device, u64 target) const -> void {
+    vk::SemaphoreWaitInfo info{{}, *semaphore, target};
+
+    if (auto result = device.waitSemaphores(info, std::numeric_limits<u64>::max());
+        result != vk::Result::eSuccess) {
+        throw RuntimeError("Quasar: Failed to wait for semaphores");
+    }
+}
+
+auto QSemaphoreContext::create(const vk::raii::Device& device, u32 image_count) -> void {
+    graphics.create(device);
+
+    for (auto& frame : frames) {
+        frame.imageAvailable = vk::raii::Semaphore(device, vk::SemaphoreCreateInfo{});
+        frame.timelineValue = 0;
     }
 
-    // Presentation semaphores
-    this->presentReady.reserve(imageCount);
-    for (qsr::u32 i = 0; i < imageCount; ++i) {
-        this->presentReady.emplace_back(device, binaryCI);
-    }
+    createPresentReady(device, image_count);
+}
 
-    this->initialized_ = true;
+auto QSemaphoreContext::createPresentReady(const vk::raii::Device& device, u32 image_count)
+    -> void {
+    presentReady.clear();
+
+    presentReady.reserve(image_count);
+
+    for (u32 i = 0; i < image_count; ++i) {
+        presentReady.emplace_back(device, vk::SemaphoreCreateInfo{});
+    }
 }
 
 auto Renderer::createSemaphoreContext() -> void {
-    const auto imageCount = static_cast<qsr::u32>(this->swapchain_.swapchainImages_.size());
+    const auto imageCount = static_cast<u32>(swapchain_.images().size());
 
     QSemaphoreContext context{};
-    context.create(this->device_, imageCount);
-    this->semaphoreContext_ = std::move(context);
 
-    ::output("Created semaphores", ::LogLevel::Info);
+    context.create(device_, imageCount);
+
+    semaphoreContext_ = std::move(context);
+
+    ::qlog("Created semaphores", ::LogLevel::Info);
 }
 }; // namespace qsr::ve

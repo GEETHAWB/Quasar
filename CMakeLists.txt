@@ -21,6 +21,17 @@ find_package(SDL2 REQUIRED)
 set(GLM_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(GLM_BUILD_INSTALL OFF CACHE BOOL "" FORCE)
 
+set(FASTGLTF_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+set(FASTGLTF_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
+set(FASTGLTF_ENABLE_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(FASTGLTF_ENABLE_DOCS OFF CACHE BOOL "" FORCE)
+
+FetchContent_Declare(
+  fastgltf
+  URL https://github.com/spnda/fastgltf/archive/refs/tags/v1.0.0.tar.gz
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+)
+
 FetchContent_Declare(
     glm
     GIT_REPOSITORY https://github.com/g-truc/glm.git
@@ -35,7 +46,7 @@ FetchContent_Declare(
     GIT_SHALLOW    TRUE
 )
  
-FetchContent_MakeAvailable(glm VulkanMemoryAllocator)
+FetchContent_MakeAvailable(glm VulkanMemoryAllocator fastgltf)
 
 set(SRC_DIR "${CMAKE_SOURCE_DIR}/src")
 
@@ -59,6 +70,7 @@ endif()
 target_compile_features(${PROJECT_NAME} PRIVATE cxx_std_26)
  
 target_link_libraries(${PROJECT_NAME} PRIVATE
+    fastgltf::fastgltf
     Vulkan::Headers
     Vulkan::Vulkan
     glm::glm

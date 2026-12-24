@@ -7,6 +7,8 @@ BasedOnStyle: LLVM
 # General stuff
 IndentWidth: 4
 TabWidth: 4
+ContinuationIndentWidth: 4
+BracedInitializerIndentWidth: 4
 UseTab: Never
 ColumnLimit: 100
 MaxEmptyLinesToKeep: 1
@@ -23,9 +25,11 @@ AllowShortEnumsOnASingleLine: false
 AllowShortLambdasOnASingleLine: None
 
 # Prefer vertical layouts for longer function calls and declarations
-BinPackArguments: false
-BinPackParameters: false
-AlignAfterOpenBracket: Align
+BinPackArguments: true
+BinPackParameters: true
+AlignAfterOpenBracket: true
+BreakAfterOpenBracketBracedList: true 
+BreakBeforeCloseBracketBracedList: false
 
 # Pointer/reference declarations
 DerivePointerAlignment: false
@@ -38,7 +42,7 @@ IndentCaseLabels: true
 NamespaceIndentation: None
 
 # Lists and initializers
-Cpp11BracedListStyle: true
+Cpp11BracedListStyle: FunctionCall 
 SpaceBeforeCpp11BracedList: false
 
 # Keep operators with the preceding expression when wrapping
