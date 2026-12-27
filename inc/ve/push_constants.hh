@@ -5,8 +5,8 @@
 #include <syntax/syntax.hh>
 
 namespace qsr::ve {
-struct alignas(16) PushConstants final {
-    Vec2 offset;
-    alignas(16) Vec3 color;
+struct PushConstants final {
+    // Stands for model-view-projection
+    Mat4 mvp{1.f};
 };
 } // namespace qsr::ve

@@ -23,7 +23,7 @@ auto Renderer::init() -> void {
 
     ::qlog(std::format("Initialized Rendering Engine in {} ms",
                        ::elapsed(start, std::chrono::steady_clock::now(), ::Time::Millis)),
-           LogLevel::Success);
+           ::LogLevel::Success);
 }
 
 auto Renderer::waitIdle() const -> void {

@@ -9,9 +9,11 @@ struct QQueueTimeline final {
     u64 value{0};
 
     auto create(const vk::raii::Device& device) -> void;
+
     must_use auto next() noexcept -> u64 {
         return ++value;
     }
+
     auto wait(const vk::raii::Device& device, u64 target) const -> void;
 };
 

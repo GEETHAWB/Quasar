@@ -3,6 +3,7 @@
 #include "depth.hh"
 #include "queue.hh"
 #include "sync/swapchain.hh"
+#include "ve/object.hh"
 #include "ve/sync/command.hh"
 #include "ve/sync/semaphore.hh"
 #include "vma.hh"
@@ -22,9 +23,13 @@ public:
     };
     ~Renderer() = default;
 
-    auto drawFrame() -> void;
+    auto drawFrame(Vec<ve::Object> objects) -> void;
     auto waitIdle() const -> void;
     auto resizeWindow() -> void;
+
+    must_use auto allocator() const noexcept -> VmaAllocator {
+        return allocator_.get();
+    }
 
 private:
     auto createInstance() -> void;
@@ -41,7 +46,7 @@ private:
     auto createGraphicsPipeline() -> void;
 
     auto recreateSwapchain() -> void;
-    inline auto recordCommandBuffer(u32 image_index) -> vk::CommandBuffer;
+    inline auto recordCommandBuffer(u32 image_index, Vec<ve::Object> objects) -> vk::CommandBuffer;
 
     u32 apiVersion_;
 

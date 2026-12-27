@@ -1,3 +1,5 @@
+#include "glm/ext/matrix_clip_space.hpp"
+#include "ve/object.hh"
 #include "ve/push_constants.hh"
 #include "ve/renderer.hh"
 #include "vulkan/vulkan.hpp"
@@ -42,7 +44,7 @@ auto transitionImage(vk::raii::CommandBuffer& cmdbuf, vk::Image image, vk::Image
 
 namespace qsr::ve {
 
-auto Renderer::recordCommandBuffer(u32 image_index) -> vk::CommandBuffer {
+auto Renderer::recordCommandBuffer(u32 image_index, Vec<ve::Object> objects) -> vk::CommandBuffer {
     auto& cmdbuf = commandContext_.frames[currentFrame_].begin();
 
     const vk::Image image = swapchain_.image(image_index);
@@ -68,6 +70,13 @@ auto Renderer::recordCommandBuffer(u32 image_index) -> vk::CommandBuffer {
     rendering_info.colorAttachmentCount = 1;
     rendering_info.pColorAttachments = &color;
 
+    const Mat4 pview = glm::translate(Mat4{1.f}, Vec3{0.f, 0.f, -3.f});
+
+    Mat4 proj = glm::perspective(glm::radians(60.f),
+                                 static_cast<f32>(extent.width) / static_cast<f32>(extent.height),
+                                 .1f, 100.f);
+    proj[1][1] *= -1.f;
+
     cmdbuf.beginRendering(rendering_info);
 
     cmdbuf.bindPipeline(vk::PipelineBindPoint::eGraphics, *pipeline_);
@@ -76,15 +85,13 @@ auto Renderer::recordCommandBuffer(u32 image_index) -> vk::CommandBuffer {
     cmdbuf.setViewport(0, vk::Viewport{
                               0.0f, 0.0f, static_cast<f32>(extent.width),
                               static_cast<f32>(extent.height), 0.0f, 1.0f});
-    for (i32 i = 0; i < 8; ++i) {
-        PushConstants push{};
-        push.offset = {0.0f, -0.4f + static_cast<f32>(i) * 0.25f};
-        push.color = {0.0f, 0.0f, 0.2f + 0.2f * static_cast<f32>(i)};
 
-        cmdbuf.pushConstants(pipelineLayout_,
-                             vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
-                             0, sizeof(PushConstants), &push);
-        cmdbuf.draw(3, 1, 0, 0);
+    for (const auto& object : objects) {
+        const PushConstants push{proj * pview * object.transform.matrix()};
+        cmdbuf.pushConstants<PushConstants>(*pipelineLayout_, vk::ShaderStageFlagBits::eVertex, 0,
+                                            push);
+        object.model->bind(cmdbuf);
+        object.model->draw(cmdbuf);
     }
 
     cmdbuf.endRendering();
@@ -100,7 +107,7 @@ auto Renderer::recordCommandBuffer(u32 image_index) -> vk::CommandBuffer {
     return *cmdbuf;
 }
 
-auto Renderer::drawFrame() -> void {
+auto Renderer::drawFrame(Vec<ve::Object> objects) -> void {
     auto& sync = semaphoreContext_;
     auto& frame = sync.frames[currentFrame_];
 
@@ -120,7 +127,7 @@ auto Renderer::drawFrame() -> void {
         throw RuntimeError("Failed to acquire swapchain image");
     }
 
-    const auto cmdbuf = recordCommandBuffer(image_index);
+    const auto cmdbuf = recordCommandBuffer(image_index, objects);
 
     const u64 signal_value = sync.graphics.next();
 

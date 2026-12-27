@@ -10,7 +10,7 @@ struct QueueFamilyIndices final {
     Option<u32> compute{};
     Option<u32> transfer{};
 
-    must_use a_inline constexpr auto isComplete() const noexcept -> bool {
+    must_use a_inline constexpr auto isComplete() const -> bool {
         return graphics.has_value() && compute.has_value() && graphics.has_value();
     }
 };

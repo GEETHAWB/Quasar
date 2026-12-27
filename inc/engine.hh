@@ -1,7 +1,10 @@
 #pragma once
 
+#include "ve/object.hh"
 #include "ve/renderer.hh"
 #include "window.hh"
+
+#include <chrono>
 
 namespace qsr {
 
@@ -12,6 +15,10 @@ public:
 
     auto run() -> void;
 
+    a_inline auto now() noexcept -> void {
+        start_ = std::chrono::steady_clock::now();
+    };
+
 private:
     auto loadAssets() -> void;
 
@@ -19,6 +26,9 @@ private:
     ve::Renderer renderer_{window_};
 
     bool running_{true};
+    UniquePtr<ve::Model> cube_;
+    Vec<ve::Object> objects_;
+    std::chrono::steady_clock::time_point start_;
 };
 
 }; // namespace qsr

@@ -1,3 +1,4 @@
+#include "ve/model.hh"
 #include "ve/push_constants.hh"
 #include "ve/renderer.hh"
 #include "vulkan/vulkan.hpp"
@@ -48,7 +49,7 @@ namespace qsr::ve {
 
 must_use auto createPipelineLayout(const vk::raii::Device& device) -> vk::raii::PipelineLayout {
     vk::PushConstantRange range{};
-    range.stageFlags = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment;
+    range.stageFlags = vk::ShaderStageFlagBits::eVertex;
     range.offset = 0;
     range.size = sizeof(qsr::ve::PushConstants);
 
@@ -75,7 +76,11 @@ auto Renderer::createGraphicsPipeline() -> void {
     shader_stages[1].module = *triangle_shader;
     shader_stages[1].pName = "fragmentMain";
 
-    vk::PipelineVertexInputStateCreateInfo vertex_input{};
+    const auto bindings = Model::Vertex::getBindingDesc();
+    const auto attribs = Model::Vertex::getAttribDesc();
+    const auto vertex_input = vk::PipelineVertexInputStateCreateInfo{}
+                                  .setVertexBindingDescriptions(bindings)
+                                  .setVertexAttributeDescriptions(attribs);
 
     vk::PipelineInputAssemblyStateCreateInfo input_assembly{};
     input_assembly.topology = vk::PrimitiveTopology::eTriangleList;
@@ -86,7 +91,7 @@ auto Renderer::createGraphicsPipeline() -> void {
 
     vk::PipelineRasterizationStateCreateInfo rasterization{};
     rasterization.polygonMode = vk::PolygonMode::eFill;
-    rasterization.cullMode = vk::CullModeFlagBits::eNone;
+    rasterization.cullMode = vk::CullModeFlagBits::eBack;
     rasterization.frontFace = vk::FrontFace::eCounterClockwise;
     rasterization.lineWidth = 1.f;
 
