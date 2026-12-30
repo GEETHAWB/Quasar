@@ -1,5 +1,3 @@
-#define VMA_IMPLEMENTATION
-
 #include "ve/vma.hh"
 
 #include "ve/renderer.hh"

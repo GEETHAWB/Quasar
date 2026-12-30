@@ -49,7 +49,7 @@ auto Output::log(std::string_view msg, LogLevel level) -> void {
 }
 
 auto Output::section(std::string_view msg) -> void {
-    std::println("\n{}====== {} ======{}", cyan, msg, reset);
+    std::println("\n--> {}", msg);
 }
 
 auto Output::compilation(std::string_view file) -> void {

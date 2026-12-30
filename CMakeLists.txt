@@ -10,6 +10,15 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+option(DEBUG_MODE "Enable additional debug output" OFF)
+
+# Set to OFF to disable profiling
+#if (DEBUG_MODE) 
+option(TRACY_ENABLE "Enable Tracy profiling" ON)
+  #endif()
+
+option(TRACY_ON_DEMAND "Only profile when Tracy is connected" ON)
+
 # Dependencies
 include(FetchContent)
 
@@ -25,6 +34,13 @@ set(FASTGLTF_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
 set(FASTGLTF_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
 set(FASTGLTF_ENABLE_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(FASTGLTF_ENABLE_DOCS OFF CACHE BOOL "" FORCE)
+
+FetchContent_Declare(
+    tracy
+    GIT_REPOSITORY https://github.com/wolfpld/tracy.git
+    GIT_TAG v0.15.1
+    GIT_SHALLOW TRUE
+)
 
 FetchContent_Declare(
   fastgltf
@@ -46,7 +62,7 @@ FetchContent_Declare(
     GIT_SHALLOW    TRUE
 )
  
-FetchContent_MakeAvailable(glm VulkanMemoryAllocator fastgltf)
+FetchContent_MakeAvailable(glm VulkanMemoryAllocator fastgltf tracy)
 
 set(SRC_DIR "${CMAKE_SOURCE_DIR}/src")
 
@@ -54,8 +70,6 @@ file(GLOB_RECURSE SOURCES
     CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cc"    
 )
-
-option(DEBUG_MODE "Enable additional debug output" OFF)
 
 add_executable(${PROJECT_NAME} ${SOURCES})
 
@@ -67,6 +81,20 @@ if (DEBUG_MODE)
     target_compile_definitions(Quasar PRIVATE DEBUG_MODE=1)
 endif()
 
+target_compile_definitions(Quasar PRIVATE
+  GLM_FORCE_RADIANS
+  GLM_FORCE_DEPTH_ZERO_TO_ONE
+  
+  VMA_STATIC_VULKAN_FUNCTIONS=1
+  VMA_DYNAMIC_VULKAN_FUNCTIONS=0 
+)
+
+set_source_files_properties(
+  src/ve/vma.cc
+  PROPERTIES
+  COMPILE_DEFINITIONS VMA_IMPLEMENTATION
+)
+
 target_compile_features(${PROJECT_NAME} PRIVATE cxx_std_26)
  
 target_link_libraries(${PROJECT_NAME} PRIVATE
@@ -77,6 +105,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     GPUOpen::VulkanMemoryAllocator
     SDL2::SDL2
     SDL2::SDL2main
+    Tracy::TracyClient
 )
 
 target_compile_options(${PROJECT_NAME} PRIVATE

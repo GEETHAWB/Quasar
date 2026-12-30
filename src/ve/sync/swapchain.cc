@@ -21,12 +21,9 @@ must_use auto chooseSurfaceFormat(const qsr::Vec<vk::SurfaceFormatKHR>& formats)
     return formats.front();
 }
 
-must_use auto choosePresentMode(const qsr::Vec<vk::PresentModeKHR>& modes) -> vk::PresentModeKHR {
-    constexpr auto preferred = vk::PresentModeKHR::eMailbox;
-
-    // FIFO is guaranteed so if we can't find mailbox we fall back to it
-    return std::ranges::find(modes, preferred) != modes.end() ? preferred
-                                                              : vk::PresentModeKHR::eFifo;
+must_use auto choosePresentMode() -> vk::PresentModeKHR {
+    // FIFO is guaranteed and it's what we want anyways, at least for now ig
+    return vk::PresentModeKHR::eMailbox;
 }
 
 must_use auto chooseExtent(const vk::SurfaceCapabilitiesKHR& capabilities,
@@ -82,7 +79,7 @@ auto QSwapchain::create(const vk::raii::Device& device,
 
     surfaceFormat_ = ::chooseSurfaceFormat(physical_device.getSurfaceFormatsKHR(*surface));
 
-    presentMode_ = ::choosePresentMode(physical_device.getSurfacePresentModesKHR(*surface));
+    presentMode_ = ::choosePresentMode();
 
     extent_ = ::chooseExtent(capabilities, window).value();
 
@@ -141,6 +138,7 @@ auto Renderer::recreateSwapchain() -> void {
     swapchain_.clearViews();
 
     createSwapchain();
+    recreateDepthAttachment();
 }
 
 } // namespace qsr::ve

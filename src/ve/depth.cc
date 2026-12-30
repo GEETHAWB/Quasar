@@ -8,6 +8,8 @@
 
 namespace qsr::ve {
 
+// TODO: A depth attachment per frame in flight
+
 auto Renderer::createDepthAttachment() -> void {
     const auto extent = swapchain_.extent();
 
@@ -40,8 +42,7 @@ auto Renderer::createDepthAttachment() -> void {
         .setInitialLayout(vk::ImageLayout::eUndefined);
 
     const auto& nativeImageCI = static_cast<const VkImageCreateInfo&>(imageCI);
-    // Ugly but required syntax
-
+    // This shouldn't exist. I don't know why I did it like this.
     const VmaAllocationCreateInfo allocationCI = [] {
         VmaAllocationCreateInfo info{};
         info.usage = VMA_MEMORY_USAGE_AUTO;
@@ -55,30 +56,40 @@ auto Renderer::createDepthAttachment() -> void {
     // Fuck this function call
     const auto result = vmaCreateImage(allocator_.get(), &nativeImageCI, &allocationCI, &rawImage,
                                        &allocation, nullptr);
-    if (result != VK_SUCCESS)
+    if (result != VK_SUCCESS) {
         throw RuntimeError("Quasar: vmaCreateImage failed with VkResult {}",
                            static_cast<i32>(result));
+    }
 
     auto aspectMask = vk::ImageAspectFlags{vk::ImageAspectFlagBits::eDepth};
+
     if (depth_format == vk::Format::eD32SfloatS8Uint ||
         depth_format == vk::Format::eD24UnormS8Uint) {
         aspectMask |= vk::ImageAspectFlagBits::eStencil;
     }
 
     auto attachment = QDepthAttachment{};
+
     attachment.format = depth_format;
     attachment.extent = extent;
     attachment.image = VmaImageOwner{rawImage, VmaImageDeleter{allocator_.get(), allocation}};
 
     vk::ImageViewCreateInfo view_ci{};
+
     view_ci.setImage(vk::Image{rawImage})
         .setViewType(vk::ImageViewType::e2D)
         .setFormat(depth_format)
         .setSubresourceRange({aspectMask, 0, 1, 0, 1});
-    attachment.view = vk::raii::ImageView{device_, view_ci};
-    depthAttachment_ = std::move(attachment);
 
-    ::qlog("Depth attachment created", ::LogLevel::Info);
+    attachment.view = vk::raii::ImageView{device_, view_ci};
+
+    depthAttachment_ = std::move(attachment);
+}
+
+auto Renderer::recreateDepthAttachment() -> void {
+    depthAttachment_.view = nullptr;
+    depthAttachment_.image.reset();
+    createDepthAttachment();
 }
 
 }; // namespace qsr::ve

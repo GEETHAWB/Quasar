@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ve/camera.hh"
 #include "ve/object.hh"
 #include "ve/renderer.hh"
 #include "window.hh"
@@ -21,9 +22,11 @@ public:
 
 private:
     auto loadAssets() -> void;
+    auto addcube(const Vec3& position) -> void;
 
     sdl::Window window_{"Quasar", 1280, 720};
     ve::Renderer renderer_{window_};
+    ve::Camera camera_{};
 
     bool running_{true};
     UniquePtr<ve::Model> cube_;

@@ -3,12 +3,14 @@
 #include "depth.hh"
 #include "queue.hh"
 #include "sync/swapchain.hh"
+#include "ve/camera.hh"
 #include "ve/object.hh"
 #include "ve/sync/command.hh"
 #include "ve/sync/semaphore.hh"
 #include "vma.hh"
 #include "window.hh"
 
+#include <tracy/TracyVulkan.hpp>
 #include <vulkan/vulkan_raii.hpp>
 
 using namespace vk::raii;
@@ -23,9 +25,9 @@ public:
     };
     ~Renderer() = default;
 
-    auto drawFrame(Vec<ve::Object> objects) -> void;
-    auto waitIdle() const -> void;
+    auto drawFrame(const Vec<ve::Object>& objects, const Camera& camera) -> void;
     auto resizeWindow() -> void;
+    auto shutdown() const -> void;
 
     must_use auto allocator() const noexcept -> VmaAllocator {
         return allocator_.get();
@@ -44,9 +46,12 @@ private:
     auto createSemaphoreContext() -> void;
     auto createCommandObjects() -> void;
     auto createGraphicsPipeline() -> void;
+    auto createTracyContext() -> void;
 
+    auto recreateDepthAttachment() -> void;
     auto recreateSwapchain() -> void;
-    inline auto recordCommandBuffer(u32 image_index, Vec<ve::Object> objects) -> vk::CommandBuffer;
+    inline auto recordCommandBuffer(u32 image_index, const Vec<ve::Object>& objects,
+                                    const Camera& camera) -> vk::CommandBuffer;
 
     u32 apiVersion_;
 
@@ -68,6 +73,8 @@ private:
     QSemaphoreContext semaphoreContext_{};
     QCommandContext commandContext_{};
     QueueFamilyIndices queueFamilyIndices_{};
+
+    TracyVkCtx gpuContext_{};
 
     u32 currentFrame_{0};
 };

@@ -4,6 +4,7 @@
 #include <memory>
 
 namespace qsr::shader {
+
 class Compiler final {
 public:
     explicit Compiler(std::filesystem::path shaderDirectory);

@@ -1,4 +1,3 @@
-#include "glm/ext/matrix_clip_space.hpp"
 #include "ve/object.hh"
 #include "ve/push_constants.hh"
 #include "ve/renderer.hh"
@@ -6,6 +5,7 @@
 
 #include <cassert>
 #include <limits>
+#include <tracy/Tracy.hpp>
 #include <vulkan/vulkan.hpp>
 
 namespace {
@@ -44,7 +44,10 @@ auto transitionImage(vk::raii::CommandBuffer& cmdbuf, vk::Image image, vk::Image
 
 namespace qsr::ve {
 
-auto Renderer::recordCommandBuffer(u32 image_index, Vec<ve::Object> objects) -> vk::CommandBuffer {
+auto Renderer::recordCommandBuffer(u32 image_index, const Vec<ve::Object>& objects,
+                                   const Camera& camera) -> vk::CommandBuffer {
+    ZoneScopedN("Recording Command Buffers");
+
     auto& cmdbuf = commandContext_.frames[currentFrame_].begin();
 
     const vk::Image image = swapchain_.image(image_index);
@@ -52,9 +55,20 @@ auto Renderer::recordCommandBuffer(u32 image_index, Vec<ve::Object> objects) -> 
     const vk::Extent2D extent = swapchain_.extent();
 
     ::transitionImage(cmdbuf, image, vk::ImageLayout::eUndefined,
-                      vk::ImageLayout::eColorAttachmentOptimal, vk::PipelineStageFlagBits2::eNone,
-                      {}, vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+                      vk::ImageLayout::eColorAttachmentOptimal,
+                      vk::PipelineStageFlagBits2::eColorAttachmentOutput, {},
+                      vk::PipelineStageFlagBits2::eColorAttachmentOutput,
                       vk::AccessFlagBits2::eColorAttachmentWrite);
+
+    const auto depth_stages = vk::PipelineStageFlagBits2::eEarlyFragmentTests |
+                              vk::PipelineStageFlagBits2::eLateFragmentTests;
+
+    ::transitionImage(cmdbuf, depthAttachment_.image.get(), vk::ImageLayout::eUndefined,
+                      vk::ImageLayout::eDepthAttachmentOptimal, depth_stages,
+                      vk::AccessFlagBits2::eDepthStencilAttachmentWrite, depth_stages,
+                      vk::AccessFlagBits2::eDepthStencilAttachmentRead |
+                          vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+                      vk::ImageAspectFlagBits::eDepth);
 
     // Color Attachment
     vk::RenderingAttachmentInfo color{};
@@ -64,20 +78,27 @@ auto Renderer::recordCommandBuffer(u32 image_index, Vec<ve::Object> objects) -> 
     color.storeOp = vk::AttachmentStoreOp::eStore;
     color.clearValue = vk::ClearValue(vk::ClearColorValue(Arr{0.f, 0.f, 0.f, 1.f}));
 
+    vk::RenderingAttachmentInfo depth{};
+    depth.imageView = depthAttachment_.view;
+    depth.imageLayout = vk::ImageLayout::eDepthAttachmentOptimal;
+    depth.loadOp = vk::AttachmentLoadOp::eClear;
+    depth.storeOp = vk::AttachmentStoreOp::eDontCare;
+    depth.clearValue = vk::ClearValue(vk::ClearDepthStencilValue{1.f, 0});
+
     vk::RenderingInfo rendering_info{};
     rendering_info.renderArea = vk::Rect2D({0, 0}, extent);
     rendering_info.layerCount = 1;
     rendering_info.colorAttachmentCount = 1;
     rendering_info.pColorAttachments = &color;
+    rendering_info.pDepthAttachment = &depth;
 
-    const Mat4 pview = glm::translate(Mat4{1.f}, Vec3{0.f, 0.f, -3.f});
+    const f32 aspect = static_cast<f32>(extent.width) / static_cast<f32>(extent.height);
+    const Mat4 view_proj = camera.projection(aspect) * camera.view();
 
-    Mat4 proj = glm::perspective(glm::radians(60.f),
-                                 static_cast<f32>(extent.width) / static_cast<f32>(extent.height),
-                                 .1f, 100.f);
-    proj[1][1] *= -1.f;
-
-    cmdbuf.beginRendering(rendering_info);
+    {
+        ZoneScopedN("Begin Rendering");
+        cmdbuf.beginRendering(rendering_info);
+    }
 
     cmdbuf.bindPipeline(vk::PipelineBindPoint::eGraphics, *pipeline_);
     cmdbuf.setScissor(0, vk::Rect2D({0, 0}, extent));
@@ -86,12 +107,15 @@ auto Renderer::recordCommandBuffer(u32 image_index, Vec<ve::Object> objects) -> 
                               0.0f, 0.0f, static_cast<f32>(extent.width),
                               static_cast<f32>(extent.height), 0.0f, 1.0f});
 
-    for (const auto& object : objects) {
-        const PushConstants push{proj * pview * object.transform.matrix()};
-        cmdbuf.pushConstants<PushConstants>(*pipelineLayout_, vk::ShaderStageFlagBits::eVertex, 0,
-                                            push);
-        object.model->bind(cmdbuf);
-        object.model->draw(cmdbuf);
+    {
+        ZoneScopedN("Drawing Objects");
+        for (const auto& object : objects) {
+            const PushConstants push{view_proj * object.transform.matrix()};
+            cmdbuf.pushConstants<PushConstants>(*pipelineLayout_, vk::ShaderStageFlagBits::eVertex,
+                                                0, push);
+            object.model->bind(cmdbuf);
+            object.model->draw(cmdbuf);
+        }
     }
 
     cmdbuf.endRendering();
@@ -107,15 +131,27 @@ auto Renderer::recordCommandBuffer(u32 image_index, Vec<ve::Object> objects) -> 
     return *cmdbuf;
 }
 
-auto Renderer::drawFrame(Vec<ve::Object> objects) -> void {
+auto Renderer::drawFrame(const Vec<ve::Object>& objects, const Camera& camera) -> void {
+    ZoneScopedN("Draw Frame");
+
     auto& sync = semaphoreContext_;
     auto& frame = sync.frames[currentFrame_];
 
-    // Wait until this slot's previous submit has finished.
-    sync.graphics.wait(device_, frame.timelineValue);
+    {
+        ZoneScopedN("Waiting for previous frame");
+        // Wait until this slot's previous submit has finished.
 
-    auto [result, image_index] = swapchain_.handle().acquireNextImage(
-        std::numeric_limits<u64>::max(), *frame.imageAvailable);
+        // TODO: Fix weird periodic 6x frame slowdown related to this call
+        sync.graphics.wait(device_, frame.timelineValue);
+    }
+
+    auto acquisition = [&] {
+        ZoneScopedN("Acquire Swapchain Image");
+        return swapchain_.handle().acquireNextImage(std::numeric_limits<u64>::max(),
+                                                    *frame.imageAvailable);
+    }();
+
+    auto [result, image_index] = std::move(acquisition);
 
     if (result == vk::Result::eErrorOutOfDateKHR) {
         recreateSwapchain();
@@ -127,7 +163,7 @@ auto Renderer::drawFrame(Vec<ve::Object> objects) -> void {
         throw RuntimeError("Failed to acquire swapchain image");
     }
 
-    const auto cmdbuf = recordCommandBuffer(image_index, objects);
+    const auto cmdbuf = recordCommandBuffer(image_index, objects, camera);
 
     const u64 signal_value = sync.graphics.next();
 
@@ -141,16 +177,20 @@ auto Renderer::drawFrame(Vec<ve::Object> objects) -> void {
             *sync.graphics.semaphore, signal_value, vk::PipelineStageFlagBits2::eAllCommands}};
 
     vk::CommandBufferSubmitInfo cmd_info{cmdbuf};
-
-    graphicsQueue_.submit2(vk::SubmitInfo2{{}, wait_info, cmd_info, signal_infos});
-
+    {
+        ZoneScopedN("Queue Submit");
+        graphicsQueue_.submit2(vk::SubmitInfo2{{}, wait_info, cmd_info, signal_infos});
+    }
     frame.timelineValue = signal_value;
 
     vk::PresentInfoKHR present_info{
         *sync.presentReady[image_index], *swapchain_.handle(), image_index};
 
-    // ...aaannd, present!
-    static_cast<void>(graphicsQueue_.presentKHR(present_info));
+    {
+        ZoneScopedN("Present");
+        // ...aaannd, present!
+        static_cast<void>(graphicsQueue_.presentKHR(present_info));
+    }
 
     currentFrame_ = (currentFrame_ + 1) % framesInFlight;
 }

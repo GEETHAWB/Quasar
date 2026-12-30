@@ -1,8 +1,6 @@
 #pragma once
-#include <syntax/syntax.hh>
-#define VMA_STATIC_VULKAN_FUNCTIONS 1
-#define VMA_DYNAMIC_VULKAN_FUNCTIONS 0
 
+#include <syntax/syntax.hh>
 #include <vk_mem_alloc.h>
 
 namespace qsr::ve {

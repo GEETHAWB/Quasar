@@ -14,6 +14,7 @@ auto Renderer::init() -> void {
     createPhysicalDevice();
     createQueueFamilies();
     createLogicalDevice();
+    createTracyContext();
     createAllocator();
     createSwapchain();
     createDepthAttachment();
@@ -26,8 +27,11 @@ auto Renderer::init() -> void {
            ::LogLevel::Success);
 }
 
-auto Renderer::waitIdle() const -> void {
+auto Renderer::shutdown() const -> void {
+    // Gotta make sure we don't destroy all those precious RAII resources!!
     device_.waitIdle();
+
+    TracyVkDestroy(gpuContext_);
 }
 
 auto Renderer::resizeWindow() -> void {
